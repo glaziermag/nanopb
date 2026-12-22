@@ -1,0 +1,48 @@
+name: probe pypi dev version
+on:
+  push:
+    branches: [probe-pypi-dev-version]
+permissions:
+  contents: read
+jobs:
+  probe:
+    name: ${{ matrix.variant }} (${{ matrix.attempt }})
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [master, include-only, fix]
+        attempt: [1, 2]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: nanopb
+          fetch-depth: "0"
+          ref: ${{ matrix.variant == 'fix' && 'fix-pypi-dev-version' || '225560dd' }}
+          repository: ${{ matrix.variant == 'fix' && 'glaziermag/nanopb' || 'nanopb/nanopb' }}
+      - name: Change only the include path
+        if: matrix.variant == 'include-only'
+        run: sed -i 's#-I ../../ -c#-I ../../include -c#' nanopb/.github/workflows/pypi_publish.yml
+      - name: Install build dependencies (as in publish_pypi)
+        run: python3 -m pip install --user --upgrade pyinstaller poetry protobuf grpcio-tools
+      - name: Build (as in publish_pypi)
+        run: |
+          cd nanopb/extra/poetry
+          ./poetry_build.sh
+      - name: Version and existence check (as in publish_pypi)
+        run: |
+          VERSION=$(grep "^version =" nanopb/extra/poetry/build/pyproject.toml | cut -d '"' -f 2)
+          if curl --head --silent --fail -o /dev/null https://pypi.org/pypi/nanopb/$VERSION/json; then E=true; else E=false; fi
+          echo "RESULT variant=${{ matrix.variant }} built=$VERSION pypi_exists=$E"
+      - name: Install as if the build had been uploaded, then run the test step of this ref
+        run: |
+          set +e
+          python3 -m pip install --user --upgrade protobuf grpcio-tools scons >/dev/null
+          python3 -m pip install --user --upgrade --pre --find-links nanopb/extra/poetry/dist nanopb | tail -1
+          python3 -m pip install --user pyyaml >/dev/null
+          python3 -c "import yaml; print(yaml.safe_load(open('nanopb/.github/workflows/pypi_publish.yml'))['jobs']['test_pypi']['steps'][-1]['run'])" > step.sh
+          cat step.sh
+          bash -e step.sh > step.out 2>&1; RC=$?
+          cat step.out
+          V=$(python3 -m pip list 2>/dev/null | awk '$1=="nanopb"{print $2}')
+          echo "RESULT variant=${{ matrix.variant }} installed=$V include='$(grep -m1 '#include <.*pb.h>' nanopb/tests/alltypes/alltypes.pb.h)' test_step_rc=$RC"

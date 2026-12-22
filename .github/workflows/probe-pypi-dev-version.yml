@@ -18,7 +18,7 @@ jobs:
         with:
           path: nanopb
           fetch-depth: "0"
-          ref: ${{ matrix.variant == 'fix' && 'fix-pypi-dev-version' || '225560dd' }}
+          ref: ${{ matrix.variant == 'fix' && 'fix-pypi-dev-version' || '225560dd7238906f5d33f0cf4d5814c86231f4a4' }}
           repository: ${{ matrix.variant == 'fix' && 'glaziermag/nanopb' || 'nanopb/nanopb' }}
       - name: Change only the include path
         if: matrix.variant == 'include-only'
